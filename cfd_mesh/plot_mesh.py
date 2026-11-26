@@ -20,6 +20,7 @@ connectivity,offsets=data["connectivity"],data["offsets"]
 polys=[points[connectivity[a:b]] for a,b in zip(offsets[:-1],offsets[1:])]
 centers=np.array([p.mean(axis=0) for p in polys])
 quality=json.loads((HERE/"mesh_quality.json").read_text())
+layer_count=json.loads((HERE/"mesh_parameters.json").read_text())["layers"]
 outline,_,arc,center,_,_=make_profile()
 ink="#17334a"
 plt.rcParams.update({"font.size":10,"font.family":"DejaVu Sans","text.color":ink,
@@ -27,7 +28,7 @@ plt.rcParams.update({"font.size":10,"font.family":"DejaVu Sans","text.color":ink
 fig=plt.figure(figsize=(14,10),facecolor="white")
 fig.text(.07,.955,"OpenFOAM volume mesh",fontsize=25,weight="bold")
 fig.text(.07,.914,
-         f"{quality['cells']:,} cells · 10 prism layers · 45 air-inlet patches · Centre-span section (y = 0)",
+         f"{quality['cells']:,} cells · {layer_count} prism layers · 45 air-inlet patches · Centre-span section (y = 0)",
          fontsize=12)
 
 def panel(bounds,position,title,lw,margin=0):

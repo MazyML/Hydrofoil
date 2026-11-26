@@ -89,9 +89,9 @@ def sizing(wall, inlets):
                        "YMin":-100.5,"YMax":100.5,"ZMin":6.6,"ZMax":9.6,
                        "Thickness":2}.items():f.setNumber(rib,name,value)
     wake = f.add("Box")
-    for name,value in {"VIn":4, "VOut":100, "XMin":-20,"XMax":300,
+    for name,value in {"VIn":4, "VOut":45, "XMin":-20,"XMax":300,
                        "YMin":-130,"YMax":130,"ZMin":-30,"ZMax":70,
-                       "Thickness":40}.items():f.setNumber(wake,name,value)
+                       "Thickness":80}.items():f.setNumber(wake,name,value)
     minimum=f.add("Min")
     f.setNumbers(minimum,"FieldsList",[body,ports,rib,wake])
     f.setAsBackgroundMesh(minimum)
@@ -100,6 +100,7 @@ def sizing(wall, inlets):
     gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary",0)
     gmsh.option.setNumber("Mesh.MeshSizeMin",0.07)
     gmsh.option.setNumber("Mesh.MeshSizeMax",45)
+    return [body, ports, rib, wake]
 
 
 def outer_box():
@@ -123,7 +124,7 @@ def outer_box():
     return surfaces
 
 
-def volume_mesh(body, wall, inlets):
+def volume_mesh(body, wall, inlets, size_fields):
     # Limit extrusion near the two concave rib/foil junctions. Scalar view data
     # scales the shared extrusion normals, keeping adjacent layers conforming.
     node_tags,node_coords,_=gmsh.model.mesh.getNodes()
@@ -138,7 +139,12 @@ def volume_mesh(body, wall, inlets):
     _,_,arc,_,_,_=make_profile()
     distance=np.minimum(np.linalg.norm(tri[:,:,[0,2]]-arc[0],axis=2),
                         np.linalg.norm(tri[:,:,[0,2]]-arc[-1],axis=2))
-    factors=0.10+0.90*np.minimum(distance/1.0,1.0)**2
+    first_height=0.016
+    growth=1.2
+    nlayer=15
+    heights=np.cumsum(first_height*growth**np.arange(nlayer)).tolist()
+    # Limit physical displacement at the concave seams as the stack thickens.
+    factors=np.minimum(1.0,(0.050+0.28*distance)/heights[-1])
     view=gmsh.view.add("Rib junction layer thickness limiter")
     values=np.column_stack((tri[:,:,0],tri[:,:,1],tri[:,:,2],factors))
     gmsh.view.addListData(view,"ST",len(tri),values.ravel().tolist())
@@ -146,10 +152,6 @@ def volume_mesh(body, wall, inlets):
     gmsh.model.occ.remove([(3,body)],recursive=False)
     gmsh.model.occ.synchronize()
     gmsh.option.setNumber("Geometry.ExtrudeReturnLateralEntities",0)
-    first_height=0.008
-    growth=1.18
-    nlayer=10
-    heights=np.cumsum(first_height*growth**np.arange(nlayer)).tolist()
     extruded=gmsh.model.geo.extrudeBoundaryLayer([(2,t) for t in wall+inlets],
                                                [1]*nlayer,heights,True,False,view_index)
     tops=[tag for dim,tag in extruded if dim==2]
@@ -165,6 +167,20 @@ def volume_mesh(body, wall, inlets):
     for i,(name,tags) in enumerate(patches.items(),1):
         gmsh.model.addPhysicalGroup(2,tags,i,name=name)
     gmsh.model.addPhysicalGroup(3,layer_volumes+[fluid],100,name="fluid")
+    # Refine the tetrahedral core immediately outside the prism-layer tops.
+    # Beyond the near-foil transition, let the body and wake fields set the size.
+    transition_distance = gmsh.model.mesh.field.add("Distance")
+    gmsh.model.mesh.field.setNumbers(transition_distance, "SurfacesList", tops)
+    gmsh.model.mesh.field.setNumber(transition_distance, "Sampling", 80)
+    transition_size = gmsh.model.mesh.field.add("Threshold")
+    for name, value in {"InField": transition_distance, "SizeMin": 0.25,
+                        "SizeMax": 4.0, "DistMin": 0.20, "DistMax": 3.0,
+                        "StopAtDistMax": 1}.items():
+        gmsh.model.mesh.field.setNumber(transition_size, name, value)
+    fields = gmsh.model.mesh.field
+    minimum = fields.add("Min")
+    fields.setNumbers(minimum, "FieldsList", size_fields + [transition_size])
+    fields.setAsBackgroundMesh(minimum)
     gmsh.model.mesh.generate(3)
     gmsh.model.mesh.removeDuplicateNodes()
     gmsh.option.setNumber("Mesh.Binary",1)
@@ -182,6 +198,11 @@ def volume_mesh(body, wall, inlets):
             "cells":len(tags),"minimum_SICN":float(min(quality)),
             "minimum_Jacobian_determinant_mm3":float(min(det))}
         print("VOLUME_ELEMENTS",kind,len(tags),"minSICN",min(quality),"minDetJac",min(det),flush=True)
+        stats["gmsh_element_quality"][str(kind)].update({
+            "SICN_p01":float(np.percentile(quality,1)),
+            "SICN_p05":float(np.percentile(quality,5)),
+            "SICN_median":float(np.median(quality)),
+            "cells_below_SICN_0_01":int(np.count_nonzero(quality<0.01))})
     (OUT/"mesh_parameters.json").write_text(json.dumps(stats,indent=2))
     return patches
 
@@ -195,13 +216,13 @@ def main():
     gmsh.option.setNumber("Mesh.Optimize",1)
     body, wall, inlets = build_body()
     gmsh.model.mesh.setOutwardOrientation(body)
-    sizing(wall,inlets)
+    size_fields=sizing(wall,inlets)
     for surface in inlets:
         gmsh.model.mesh.setAlgorithm(2,surface,5)
     gmsh.model.mesh.generate(2)
     gmsh.write(str(OUT / "surface_mesh.msh"))
     (OUT / "surface_tags.json").write_text(json.dumps({"body":body,"wall":wall,"inlets":inlets},indent=2))
-    volume_mesh(body,wall,inlets)
+    volume_mesh(body,wall,inlets,size_fields)
     gmsh.finalize()
 
 
