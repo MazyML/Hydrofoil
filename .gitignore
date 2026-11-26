@@ -1,0 +1,37 @@
+# Local Python environments and caches
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# macOS metadata
+.DS_Store
+
+# Generated geometry, meshes, plots, arrays, archives, and logs
+*.stl
+*.msh
+*.brep
+*.step
+*.stp
+*.vtk
+*.vtu
+*.vtp
+*.foam
+*.png
+*.svg
+*.pdf
+*.npy
+*.npz
+*.zip
+*.log
+
+# Generated inlet export bundle
+/naca_0015_45_inlets/
+
+# CFD outputs include large extensionless OpenFOAM mesh files.
+# Keep only the Python source files in this directory.
+/cfd_mesh/*
+!/cfd_mesh/*.py
