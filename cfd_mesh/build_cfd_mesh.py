@@ -89,7 +89,7 @@ def sizing(wall, inlets):
                        "YMin":-100.5,"YMax":100.5,"ZMin":6.6,"ZMax":9.6,
                        "Thickness":2}.items():f.setNumber(rib,name,value)
     wake = f.add("Box")
-    for name,value in {"VIn":4, "VOut":100, "XMin":80,"XMax":400,
+    for name,value in {"VIn":4, "VOut":100, "XMin":-20,"XMax":300,
                        "YMin":-130,"YMax":130,"ZMin":-30,"ZMax":70,
                        "Thickness":40}.items():f.setNumber(wake,name,value)
     minimum=f.add("Min")
@@ -104,8 +104,8 @@ def sizing(wall, inlets):
 
 def outer_box():
     geo = gmsh.model.geo
-    coords=[(-500,-600,-500),(1100,-600,-500),(1100,600,-500),(-500,600,-500),
-            (-500,-600,500),(1100,-600,500),(1100,600,500),(-500,600,500)]
+    coords=[(-200,-200,-100),(333.3333333333,-200,-100),(333.3333333333,200,-100),(-200,200,-100),
+            (-200,-200,100),(333.3333333333,-200,100),(333.3333333333,200,100),(-200,200,100)]
     pts=[geo.addPoint(*p,45) for p in coords]
     edges={}
     def line(a,b):
@@ -196,6 +196,8 @@ def main():
     body, wall, inlets = build_body()
     gmsh.model.mesh.setOutwardOrientation(body)
     sizing(wall,inlets)
+    for surface in inlets:
+        gmsh.model.mesh.setAlgorithm(2,surface,5)
     gmsh.model.mesh.generate(2)
     gmsh.write(str(OUT / "surface_mesh.msh"))
     (OUT / "surface_tags.json").write_text(json.dumps({"body":body,"wall":wall,"inlets":inlets},indent=2))

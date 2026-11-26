@@ -1,0 +1,338 @@
+
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\   /    A nd           | Version:  7
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    location    "0";
+    object      k;
+}
+
+// ************************************************************************* //
+
+dimensions      [0 2 -2 0 0 0 0];
+
+internalField   uniform 0.01;
+
+boundaryField
+{
+    water_inlet
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    water_outlet
+    {
+        type            inletOutlet;
+        inletValue      uniform 0.01;
+        value           uniform 0.01;
+    }
+
+    farfield_bottom
+    {
+        type            symmetry;
+    }
+
+    farfield_top
+    {
+        type            symmetry;
+    }
+
+    farfield_span_min
+    {
+        type            kqRWallFunction;
+        value           $internalField;
+    }
+
+    farfield_span_max
+    {
+        type            kqRWallFunction;
+        value           $internalField;
+    }
+
+    hydrofoil_wall
+    {
+        type            kqRWallFunction;
+        value           $internalField;
+    }
+
+    air_inlet_001
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_002
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_003
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_004
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_005
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_006
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_007
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_008
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_009
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_010
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_011
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_012
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_013
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_014
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_015
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_016
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_017
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_018
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_019
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_020
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_021
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_022
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_023
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_024
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_025
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_026
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_027
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_028
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_029
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_030
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_031
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_032
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_033
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_034
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_035
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_036
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_037
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_038
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_039
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_040
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_041
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_042
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_043
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_044
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+
+    air_inlet_045
+    {
+        type            fixedValue;
+        value           uniform 0.01;
+    }
+}
+
+// ************************************************************************* //

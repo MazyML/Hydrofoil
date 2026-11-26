@@ -1,0 +1,333 @@
+
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  7
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volScalarField;
+    location    "0";
+    object      p_rgh;
+}
+
+// ************************************************************************* //
+
+dimensions      [1 -1 -2 0 0 0 0];
+
+internalField   uniform 21960;
+
+boundaryField
+{
+    water_inlet
+    {
+        type            zeroGradient;
+    }
+
+    water_outlet
+    {
+        type            fixedValue;
+        value           uniform 21960;
+    }
+
+    farfield_bottom
+    {
+        type            symmetry;
+    }
+
+    farfield_top
+    {
+        type            symmetry;
+    }
+
+    farfield_span_min
+    {
+        type            zeroGradient;
+    }
+
+    farfield_span_max
+    {
+        type            zeroGradient;
+    }
+
+    hydrofoil_wall
+    {
+        type            zeroGradient;
+    }
+
+    air_inlet_001
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_002
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_003
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_004
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_005
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_006
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_007
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_008
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_009
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_010
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_011
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_012
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_013
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_014
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_015
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_016
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_017
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_018
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_019
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_020
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_021
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_022
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_023
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_024
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_025
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_026
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_027
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_028
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_029
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_030
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_031
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_032
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_033
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_034
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_035
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_036
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_037
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_038
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_039
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_040
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_041
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_042
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_043
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_044
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+
+    air_inlet_045
+    {
+        type            fixedFluxPressure;
+        value           uniform 21960;
+    }
+}
+
+// ************************************************************************* //

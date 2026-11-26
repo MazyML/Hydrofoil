@@ -1,0 +1,335 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+  =========                 |
+  \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox
+   \\    /   O peration     | Website:  https://openfoam.org
+    \\  /    A nd           | Version:  7
+     \\/     M anipulation  |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volVectorField;
+    location    "0";
+    object      U;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 1 -1 0 0];
+
+internalField   uniform (5.000 0 0);
+
+boundaryField
+{
+    water_inlet
+    {
+        type            fixedValue;
+        value           $internalField;
+    }
+
+    water_outlet
+    {
+       // type            zeroGradient;
+       type             pressureInletOutletVelocity;
+       phi              phi;
+       value            $internalField;
+    }
+
+    farfield_bottom
+    {
+        type            symmetry;
+    }
+
+    farfield_top
+    {
+        type            symmetry;
+    }
+    farfield_span_min
+    {
+//        type            noSlip;
+        type            fixedValue;
+        value           uniform (0 0 0);
+    }
+
+    farfield_span_max
+    {
+//        type            noSlip;
+        type            fixedValue;
+        value           uniform (0 0 0);
+    }
+    hydrofoil_wall
+    {
+        type            noSlip;
+    }
+    air_inlet_001
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_002
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_003
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_004
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_005
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_006
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_007
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_008
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_009
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_010
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_011
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_012
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_013
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_014
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_015
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_016
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_017
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_018
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_019
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_020
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_021
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_022
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_023
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_024
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_025
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_026
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_027
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_028
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_029
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_030
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_031
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_032
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_033
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_034
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_035
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_036
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_037
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_038
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_039
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_040
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_041
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_042
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_043
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_044
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+
+    air_inlet_045
+    {
+        type    	surfaceNormalFixedValue;
+        refValue 	uniform -1.0;
+    }
+}
+
+// ************************************************************************* //
