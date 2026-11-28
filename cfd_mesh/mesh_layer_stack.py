@@ -3,6 +3,7 @@ import argparse
 import ctypes
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import gmsh
 import meshio
@@ -260,14 +261,48 @@ def verify_exterior_and_volumes(path, patch_ids, layers):
                 patch_face_counts_per_skin=expected.tolist(),exposed_internal_faces=0)
 
 
+def read_grid(path):
+    from vtkmodules.vtkIOXML import vtkXMLUnstructuredGridReader
+    reader = vtkXMLUnstructuredGridReader()
+    reader.SetFileName(str(path))
+    reader.Update()
+    if reader.GetErrorCode() or not reader.GetOutput().GetNumberOfCells():
+        raise IOError(path)
+    return reader.GetOutput()
+
+
+def verify_saved_prefix(original, path):
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    extended = read_grid(path)
+    for get in (lambda g:g.GetPoints().GetData(), lambda g:g.GetCells().GetConnectivityArray(),
+                lambda g:g.GetCells().GetOffsetsArray(), lambda g:g.GetCellTypes()):
+        a, b = (vtk_to_numpy(get(grid)) for grid in (original, extended))
+        if a.dtype != b.dtype or a.tobytes() != b[:len(a)].tobytes():
+            raise ValueError('Previously saved geometry or topology changed')
+    for i in range(original.GetCellData().GetNumberOfArrays()):
+        name = original.GetCellData().GetArrayName(i)
+        a, b = (vtk_to_numpy(grid.GetCellData().GetArray(name)) for grid in (original,extended))
+        if a.dtype != b.dtype or a.tobytes() != b[:len(a)].tobytes():
+            raise ValueError(f'Previously saved cell array changed: {name}')
+    for i in range(original.GetFieldData().GetNumberOfArrays()):
+        a = original.GetFieldData().GetAbstractArray(i)
+        b = extended.GetFieldData().GetAbstractArray(a.GetName())
+        if b is None or a.GetNumberOfValues()!=b.GetNumberOfValues() or any(
+                a.GetValue(j)!=b.GetValue(j) for j in range(a.GetNumberOfValues())):
+            raise ValueError('Previously saved patch metadata changed')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--layers', type=int, default=20)
     parser.add_argument('--growth', type=float, default=1.2)
     parser.add_argument('--out', type=Path, default=HERE/'layer_stack_20')
+    parser.add_argument('--extend', type=Path, help='VTU stack with an adjacent quality.json')
     args = parser.parse_args()
     if args.layers<1 or not np.isfinite(args.growth) or args.growth<1:
         parser.error('Expected positive layer count and growth >= 1')
+    if args.extend and args.extend.resolve().parent == args.out.resolve():
+        parser.error('Use a separate output directory for the extended stack')
     args.out.mkdir(parents=True, exist_ok=True)
     m = meshio.read(HERE/'first_layer/hydrofoil_layer.msh')
     s = meshio.read(HERE/'quad_surface/hydrofoil_surface.msh')
@@ -288,10 +323,28 @@ def main():
     previous = rib = None
     rows = []
     H = 0.
+    if args.extend:
+        from vtkmodules.util.numpy_support import vtk_to_numpy
+        saved = read_grid(args.extend)
+        report = json.loads(args.extend.with_name('quality.json').read_text())
+        rows = report['layers']
+        count = len(rows)
+        if not 1 <= count < args.layers or (h1,args.growth)!=(report['first_layer_mm'],report['growth']):
+            raise ValueError('Incompatible existing layer count or spacing')
+        points = vtk_to_numpy(saved.GetPoints().GetData())
+        rings = list(points.reshape(count+1,n,3))
+        if not np.array_equal(points[:2*n],m.points):
+            raise ValueError('First layer differs from source geometry')
+        H = rows[-1]['cumulative_mm']
+        if not np.allclose(rings[-1],reference+fronts.displacement(H),atol=1e-10,rtol=0):
+            raise ValueError('Existing outer front does not match extrusion geometry')
+        _,_,rib = layer_faces(points[:2*n],blocks,fronts.junctions)
+        _,_,_,previous = layer_faces(points[-2*n:],blocks,fronts.junctions,
+                                     rib_columns=rib,return_centres=True)
     gmsh.initialize()
     gmsh.option.setNumber('General.Terminal',0)
     try:
-        for i in range(args.layers):
+        for i in range(len(rows),args.layers):
             step = h1*args.growth**i
             H += step
             if i:
@@ -311,14 +364,25 @@ def main():
                            minimum_jacobian_mm3_by_type=jacs,intersecting_face_triangle_pairs=intersections)
             rows.append(metrics)
             print(f'Layer {i+1:2} / {args.layers}: {H:.6f} mm, minimum volume {metrics["volume_mm3"]["min"]:.6g}, intersections {intersections}',flush=True)
+    except ValueError as exc:
+        (args.out/'stopped.json').write_text(json.dumps(dict(failed_layer=i+1,reason=str(exc),
+                                             last_valid_layer=len(rows),accepted_layers=rows),indent=2))
+        raise
     finally:
         gmsh.finalize()
-    path = args.out/'hydrofoil_layers.vtu'
-    result = export_vtu(rings,blocks,patches,labels,path)
-    result['readback_checks'] = verify_exterior_and_volumes(path,np.concatenate(patches),args.layers)
-    result.update(first_layer_mm=h1,growth=args.growth,total_nominal_height_mm=H,
-                  air_inlets=45,physical_ids=labels['physical_ids'],layers=rows)
-    (args.out/'quality.json').write_text(json.dumps(result,indent=2)+'\n')
+    with TemporaryDirectory(dir=args.out) as tmp:
+        path = Path(tmp)/'hydrofoil_layers.vtu'
+        result = export_vtu(rings,blocks,patches,labels,path)
+        result['readback_checks'] = verify_exterior_and_volumes(path,np.concatenate(patches),args.layers)
+        if args.extend:
+            verify_saved_prefix(saved,path)
+            result['verified_original_layers'] = count
+        result.update(first_layer_mm=h1,growth=args.growth,total_nominal_height_mm=H,
+                      air_inlets=45,physical_ids=labels['physical_ids'],layers=rows)
+        quality = Path(tmp)/'quality.json'
+        quality.write_text(json.dumps(result,indent=2)+'\n')
+        path.replace(args.out/path.name)
+        quality.replace(args.out/quality.name)
 
 
 if __name__=='__main__':
