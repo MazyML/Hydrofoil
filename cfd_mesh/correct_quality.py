@@ -63,7 +63,7 @@ class Profile:
         self.panel=np.array(self.panel);self.start=np.array(self.start);self.end=np.array(self.end)
         self.m=len(self.panel)
 
-    def side(self,u,y,h):
+    def side(self,u,y,h,*,expand_tips=True):
         u=u%self.m;j=np.floor(u).astype(int);frac=u-j
         s=(1-frac)*self.start[j]+frac*self.end[j]
         k=self.panel[j]
@@ -77,6 +77,10 @@ class Profile:
             Y=(y[rib]-yc[rib])/(PITCH/4);Z=(z-self.zc)/.5
             w=np.maximum(abs(Y),abs(Z))
             blend=np.clip(2-w,0,1)*np.clip((1.92-abs(Z))/.92,0,1)
+            if not expand_tips:
+                # The physical inlet rims end inside |y| < 98.89 parametric mm.
+                # Remove the far-field port warp before the wall-aligned rows.
+                blend*=np.clip((99.32-abs(y[rib]))/(99.32-98.89),0,1)
             # On the square, project onto concentric circles in the requested y-z plane.
             polar=w/np.maximum(np.hypot(Y,Z),1e-30)
             fade=max(0,1-h/2.)**2
@@ -98,7 +102,7 @@ class Profile:
             result[np.ix_(mask,[0,2])]=p.at(mapped,h)
         # Expand the span near the tips. A uniform far-ring parameterization
         # keeps the outer 2D mesh exactly conformal to the end of the layers.
-        result[:,1]=yy+h*np.sign(yy)*np.exp((abs(yy)-100)/5)
+        result[:,1]=yy+h*np.sign(yy)*np.exp((abs(yy)-100)/5) if expand_tips else yy
         return result
 
 
@@ -224,7 +228,7 @@ class Mesh:
     def elements(self,kind,con,layer=0,patch=0):
         own=self.cells(len(con),layer,patch)
         for idx in FACE_DEFS[kind]:self.faces(con[:,idx],own)
-    def finish(self,wall,wall_ids):
+    def finish(self,wall,wall_ids,*,case=CASE,id_file=CACHE/"correct_ids.npz",attached=False):
         xyz=np.vstack(self.points)
         faces=Faces();surfaces=[]
         for width in self.raw:
@@ -244,6 +248,7 @@ class Mesh:
                 assert np.array_equal(source[found],keys[ext[body]])
                 patch[body]=wall_ids[kind][found]
             for j,(lg,hg) in enumerate(zip(foam.LOW,foam.HIGH)):
+                if attached and j==1:lg,hg=-100.,100.
                 for k,g in enumerate((lg,hg)):
                     match=np.all(abs(xyz[e,j]-g)<1e-7,axis=1)
                     patch[match]=50+2*j+k
@@ -252,9 +257,11 @@ class Mesh:
         names={1:('hydrofoil_wall','wall'),**{k+1:(f'air_inlet_{k:03}','patch') for k in range(1,46)}}
         for i,name in enumerate(('inlet','outlet','yMin','yMax','zMin','zMax'),50):
             names[i]=(name,'patch' if i<52 else 'symmetryPlane')
-        foam.OUT=CASE
+        if attached:
+            names[52],names[53]=('yMin','wall'),('yMax','wall')
+        foam.OUT=case
         foam.write_foam(xyz,faces,names)
-        np.savez(CACHE/'correct_ids.npz',layer=np.concatenate(self.layer),patch=np.concatenate(self.patch))
+        np.savez(id_file,layer=np.concatenate(self.layer),patch=np.concatenate(self.patch))
 
 
 def labels(profile,lev):
@@ -289,6 +296,7 @@ def layer_stack(m,surf):
             modify_coarsening_front(y,x,levels[lv-1],HEIGHTS[k]-HEIGHTS[k-1])
         cur=m.vertices(y)
         for kind,f,tag in zip(('wedge','hexahedron'),lev['faces'],labels(surf.profile,lev)):
+            if not len(f):continue
             if lv==prev_lv:
                 m.elements(kind,np.column_stack((prev[f],cur[f])),k,tag)
             else:
@@ -313,9 +321,8 @@ def boundary_box():
                     np.column_stack((xs[-2::-1],np.full(len(xs)-1,100))),np.column_stack((np.full(len(zs)-2,-100),zs[-2:0:-1]))))
 
 
-def outer_volume(m,surf,x,front):
-    prof=surf.profile;n=prof.m
-    ring=x[:n][:,[0,2]];exterior=boundary_box();origin=np.array([100.,0.]);box=origin+(exterior-origin)*[.94,.88];tree=cKDTree(ring)
+def outer_section(ring):
+    exterior=boundary_box();origin=np.array([100.,0.]);box=origin+(exterior-origin)*[.94,.88];tree=cKDTree(ring)
     def size(dim,tag,xx,zz,_z,lc):
         distance=tree.query([xx,zz])[0]
         wake=3.6+.045*max(0,xx-100)+.48*max(0,abs(zz)-5) if xx>95 else 24
@@ -338,6 +345,13 @@ def outer_volume(m,surf,x,front):
         if bad.any():
             sel=f4[bad].copy();first=sine[bad].argmin(1);sel=np.take_along_axis(sel,(np.arange(4)[None,:]+first[:,None])%4,axis=1)
             f3=np.vstack([f3,sel[:,[0,1,2]],sel[:,[0,2,3]]]);f4=f4[~bad]
+    return pts,pid,f3,f4
+
+
+def outer_volume(m,surf,x,front):
+    n=surf.profile.m
+    ring=x[:n][:,[0,2]]
+    pts,pid,f3,f4=outer_section(ring)
     ycent=x[:n*(NY+1):n,1];end=ycent[-1]
     ext=[end];step=.85
     while ext[-1]+2*step<200:ext.append(ext[-1]+step);step=min(4.8,step*1.2)
@@ -396,22 +410,22 @@ def build():
         (CASE/'quality.json').write_text(json.dumps(stats,indent=2)+'\n')
     finally:gmsh.finalize()
 
-def export_pvtu():
+def export_pvtu(case=CASE,id_file=CACHE/"correct_ids.npz"):
     import export_outer_view as view
     from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
     from vtkmodules.vtkCommonCore import vtkStringArray
     from vtkmodules.vtkIOGeometry import vtkOpenFOAMReader
     from vtkmodules.vtkIOXML import vtkXMLPUnstructuredGridReader
-    view.OUT=CASE
-    stats=json.loads((CASE/'quality.json').read_text())
-    r=vtkOpenFOAMReader();r.SetFileName(str(CASE/'hydrofoil.foam'));r.UpdateInformation()
+    view.OUT=case
+    stats=json.loads((case/'quality.json').read_text())
+    r=vtkOpenFOAMReader();r.SetFileName(str(case/'hydrofoil.foam'));r.UpdateInformation()
     r.DisableAllPatchArrays();r.SetPatchArrayStatus('internalMesh',1);r.DisableAllCellArrays();r.Update()
     grid=r.GetOutput().GetBlock(0)
     assert grid.GetNumberOfCells()==stats['cells']
     xyz=view.foam_array('points','<f8',3).reshape(-1,3)
     assert np.array_equal(xyz.astype(np.float32),vtk_to_numpy(grid.GetPoints().GetData()))
     grid.GetPoints().SetData(numpy_to_vtk(xyz,deep=True))
-    ids=np.load(CACHE/'correct_ids.npz')
+    ids=np.load(id_file)
     for key,arr in [('layer_index',ids['layer']),('source_patch_id',ids['patch']),
                     ('physical_id',np.full(stats['cells'],48,I))]:
         data=numpy_to_vtk(arr,deep=True);data.SetName(key);grid.GetCellData().AddArray(data)
@@ -421,13 +435,13 @@ def export_pvtu():
     for i,k in enumerate(('inlet','outlet','yMin','yMax','zMin','zMax'),50):lookup.SetValue(i,k)
     grid.GetFieldData().AddArray(lookup)
     off=vtk_to_numpy(grid.GetCells().GetOffsetsArray());con=vtk_to_numpy(grid.GetCells().GetConnectivityArray())
-    (CASE/'pieces').mkdir(exist_ok=True)
-    master,parts=view.partitions(grid,xyz[con[off[:-1]],1],CASE,'hydrofoil.pvtu')
+    (case/'pieces').mkdir(exist_ok=True)
+    master,parts=view.partitions(grid,xyz[con[off[:-1]],1],case,'hydrofoil.pvtu')
     view.check_pieces(grid,parts)
     restored=view.read(vtkXMLPUnstructuredGridReader,master)
     assert restored.GetNumberOfCells()==stats['cells'] and np.array_equal(restored.GetBounds(),grid.GetBounds())
     stats.update(pvtu_pieces=len(parts),pvtu_connectivity_readback='passed')
-    (CASE/'quality.json').write_text(json.dumps(stats,indent=2)+'\n')
+    (case/'quality.json').write_text(json.dumps(stats,indent=2)+'\n')
 
 if __name__=='__main__':
     import argparse
