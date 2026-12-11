@@ -31,11 +31,15 @@ I=np.int32
 
 
 class Profile:
-    def __init__(self):
-        src,spec=load_geometry(HERE.parent/'naca_0015_45_inlets.zip')
-        self.ports=spec['inlets']
-        self.zc=spec['inlets'][0]['center_z_mm']
-        p=end_outline(src)[:,[0,2]]
+    def __init__(self, *, injectors=True):
+        self.injectors = injectors
+        if injectors:
+            src,spec=load_geometry(HERE.parent/'naca_0015_45_inlets.zip')
+            self.zc=spec['inlets'][0]['center_z_mm']
+            p=end_outline(src)[:,[0,2]]
+        else:
+            from ribbed_hydrofoil import make_profile
+            p, *_ = make_profile()
         t=np.roll(p,-1,axis=0)-p;t/=norm(t)[:,None]
         a,b,u,l=np.flatnonzero(dot(t,np.roll(t,1,axis=0))<np.cos(np.pi/4))
         self.center=(p[a]+p[b])/2
@@ -47,10 +51,12 @@ class Profile:
         self.edge=[];self.panel=[];self.start=[];self.end=[]
         for k,curve in enumerate(self.pan):
             ss=np.linspace(0,curve.length,4001)
-            if k==1:
+            if k==1 and injectors:
                 svals=(self.angle-np.arcsin((self.zc+np.array([.5,0,-.5])-self.center[1])/self.radius))*self.radius
                 cuts=[0,*svals,curve.length]
                 knots=np.r_[np.linspace(0,cuts[1],8),cuts[2],cuts[3],np.linspace(cuts[3],curve.length,4)[1:]]
+                self.port_u0=len(self.panel)+7;self.port_u1=self.port_u0+2
+            elif k==1:knots=np.linspace(0,curve.length,13)
             elif k==3:knots=np.linspace(0,curve.length,4)
             else:
                 x=curve.at(ss,0)[:,0]
@@ -58,7 +64,6 @@ class Profile:
                            .49+.23*np.maximum(100-x,0),.63+.27*np.abs(x-45.7)])
                 cum=np.r_[0,np.cumsum(np.diff(ss)*.5*(1/size[:-1]+1/size[1:]))]
                 knots=np.interp(np.linspace(0,cum[-1],int(np.ceil(cum[-1]))+1),cum,ss)
-            if k==1:self.port_u0=len(self.panel)+7;self.port_u1=self.port_u0+2
             self.panel.extend([k]*(len(knots)-1));self.start.extend(knots[:-1]);self.end.extend(knots[1:])
         self.panel=np.array(self.panel);self.start=np.array(self.start);self.end=np.array(self.end)
         self.m=len(self.panel)
@@ -68,10 +73,10 @@ class Profile:
         s=(1-frac)*self.start[j]+frac*self.end[j]
         k=self.panel[j]
         result=np.zeros((len(u),3))
-        yc=-100+(np.minimum(44,np.maximum(0,np.floor((y+100)/PITCH)))+.5)*PITCH
         yy=y.copy()
         rib=(k==1)&(s>self.angle*self.radius-.5*np.pi*self.radius)
-        if np.any(rib):
+        if self.injectors and np.any(rib):
+            yc=-100+(np.minimum(44,np.maximum(0,np.floor((y+100)/PITCH)))+.5)*PITCH
             phi=self.angle-s[rib]/self.radius
             z=self.center[1]+self.radius*np.sin(phi)
             Y=(y[rib]-yc[rib])/(PITCH/4);Z=(z-self.zc)/.5
@@ -254,7 +259,9 @@ class Mesh:
                     patch[match]=50+2*j+k
             assert np.all(patch),f'Unpaired internal faces at {xyz[e[patch==0][0]].mean(0)}'
             faces.add(e,o[ext],-1,patch)
-        names={1:('hydrofoil_wall','wall'),**{k+1:(f'air_inlet_{k:03}','patch') for k in range(1,46)}}
+        names={1:('hydrofoil_wall','wall')}
+        names.update({k:(f'air_inlet_{k-1:03}','patch')
+                      for k in np.unique(np.concatenate(wall_ids)) if k != 1})
         for i,name in enumerate(('inlet','outlet','yMin','yMax','zMin','zMax'),50):
             names[i]=(name,'patch' if i<52 else 'symmetryPlane')
         if attached:
@@ -266,6 +273,8 @@ class Mesh:
 
 def labels(profile,lev):
     tri,quad=lev['faces']
+    if not profile.injectors:
+        return [np.ones(len(faces),I) for faces in (tri,quad)]
     u=lev['u'][quad];u=(u[:,0]+((u-u[:,0,None]+profile.m/2)%profile.m-profile.m/2).mean(1))%profile.m
     y=lev['y'][quad].mean(1)
     port=np.clip(np.floor((y+100)/PITCH).astype(I),0,44)
@@ -287,7 +296,7 @@ def modify_coarsening_front(x,prev,coarse,thickness):
 def layer_stack(m,surf):
     levels=surf.levels
     wall=levels[4]['faces'];wall_ids=labels(surf.profile,levels[4])
-    assert len(np.unique(np.concatenate(wall_ids)))==46
+    assert len(np.unique(np.concatenate(wall_ids))) == (46 if surf.profile.injectors else 1)
     x=surf.ring(4,0);prev=m.vertices(x);prev_lv=4
     for k in range(1,26):
         lv=sum(k<=j for j in TRANSITIONS)
@@ -431,7 +440,9 @@ def export_pvtu(case=CASE,id_file=CACHE/"correct_ids.npz"):
         data=numpy_to_vtk(arr,deep=True);data.SetName(key);grid.GetCellData().AddArray(data)
     lookup=vtkStringArray();lookup.SetName('physical_name_by_id');lookup.SetNumberOfValues(56)
     lookup.SetValue(1,'hydrofoil_wall');lookup.SetValue(48,'fluid')
-    for i in range(1,46):lookup.SetValue(i+1,f'air_inlet_{i:03}')
+    for i in np.unique(ids['patch']):
+        if 2 <= i <= 46:
+            lookup.SetValue(int(i),f'air_inlet_{i-1:03}')
     for i,k in enumerate(('inlet','outlet','yMin','yMax','zMin','zMax'),50):lookup.SetValue(i,k)
     grid.GetFieldData().AddArray(lookup)
     off=vtk_to_numpy(grid.GetCells().GetOffsetsArray());con=vtk_to_numpy(grid.GetCells().GetConnectivityArray())

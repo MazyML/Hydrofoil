@@ -18,7 +18,7 @@ CAV_LO = np.array([-18., -122., -28.])
 CAV_HI = np.array([126., 122., 28.])
 from mesh_layer_stack import ParallelFronts, jacobian, check_intersections
 from mesh_first_layer import layer_faces
-from export_openfoam import header
+from export_openfoam import header, write_check_control_dict
 
 I = np.int32
 K = np.array([5.,8.,.5])
@@ -475,7 +475,7 @@ def write_foam(points,faces,names):
         out.write(')\n')
     assert start==len(order)
     (OUT/'system').mkdir(exist_ok=True)
-    shutil.copyfile(HERE/'openfoam_case/system/controlDict',OUT/'system/controlDict')
+    write_check_control_dict(OUT/'system/controlDict')
     for name in ['fvSchemes','fvSolution']:
         shutil.copyfile(HERE.parent/'system'/name,OUT/'system'/name)
     (OUT/'hydrofoil.foam').touch()

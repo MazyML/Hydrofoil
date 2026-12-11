@@ -1,19 +1,22 @@
-"""Wall-attached 8-degree NACA0015 case. Geometry and grading are in mm."""
+"""Mesh the wall-attached 8-degree NACA0015 with a solid rib. Lengths are in mm."""
 import argparse
 import json
 import re
+import sys
+from pathlib import Path
 import numpy as np
 import gmsh
 from scipy.spatial import cKDTree
 import correct_quality as q
 from rotate_quality_25 import rotated, taper, ANGLE
 
-CASE = q.HERE / 'aoa8_attached_walls'
-REFERENCE = q.HERE / 'quality_25_aoa8'
-IDS = q.CACHE / 'attached_cell_ids.npz'
-# End the fine wall band at the parameter-space rim of the outermost port.
-END_DIST = np.array([.12, .29, .52, .79, q.PITCH/4])
-STATIONS = np.sort(np.r_[np.linspace(-100, 100, 91), -100+END_DIST, 100-END_DIST])
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+CASE = q.HERE / 'aoa8_wall_only_rib'
+IDS = q.CACHE / 'wall_only_rib_cell_ids.npz'
+# Refine the spanwise rows where the first foil layer meets a sidewall.
+SIDEWALL_DISTANCES = np.array([.12, .29, .52, .79, 1.11])
+STATIONS = np.sort(np.r_[np.linspace(-100, 100, 91), -100+SIDEWALL_DISTANCES, 100-SIDEWALL_DISTANCES])
 
 
 class OpenSurface:
@@ -85,12 +88,26 @@ def fill_outer(mesh, surface, points, front):
 def write_fields():
     dest = CASE/'0'
     dest.mkdir(exist_ok=True)
-    for path in (REFERENCE/'0').iterdir():
+    patch_names = dict(water_inlet='inlet', water_outlet='outlet', farfield_bottom='zMin',
+                       farfield_top='zMax', farfield_span_min='yMin', farfield_span_max='yMax')
+    for path in (q.HERE.parent/'0').iterdir():
+        if path.name.startswith('.') or not path.is_file():
+            continue
         text = path.read_text()
-        wall = re.search(r'\bhydrofoil_wall\s*(\{[^{}]*\})', text)[1]
-        for name in ('yMin','yMax'):
-            text,n = re.subn(r'(\b'+name+r'\s*)\{\s*type\s+symmetryPlane;\s*\}',lambda m:m[1]+wall,text)
-            assert n == 1
+        text = re.sub(r'(?m)^\s*air_inlet_\d+\s*\{[^{}]*\}\n', '', text)
+        wall = re.search(r'(?m)^    hydrofoil_wall(\s*\{[^{}]*\})', text)[1]
+
+        def update_patch(match):
+            name, block = match.groups()
+            patch = patch_names[name]
+            if patch in ('yMin', 'yMax'):
+                block = wall
+            elif patch in ('zMin', 'zMax'):
+                block = re.sub(r'(\btype\s+)symmetry;', r'\1symmetryPlane;', block)
+            return f'    {patch}{block}'
+
+        text, count = re.subn(r'(?m)^    ('+'|'.join(patch_names)+r')(\s*\{[^{}]*\})', update_patch, text)
+        assert count == len(patch_names), path
         (dest/path.name).write_text(text,newline='\n')
 
 
@@ -98,7 +115,7 @@ def build():
     gmsh.initialize()
     gmsh.option.setNumber('General.Terminal', 0)
     try:
-        profile = q.Profile()
+        profile = q.Profile(injectors=False)
         surf = OpenSurface(profile)
         mesh = q.Mesh()
         top, front, wall, labels = q.layer_stack(mesh,surf)

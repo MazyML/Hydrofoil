@@ -22,6 +22,13 @@ def header(cls,name):
             f'    class {cls};\n    location "constant/polyMesh";\n    object {name};\n}}\n\n')
 
 
+def write_check_control_dict(path):
+    path.write_text(
+        "FoamFile\n{ version 2.0; format ascii; class dictionary; object controlDict; }\n"
+        "application checkMesh;\nstartFrom startTime;\nstartTime 0;\nstopAt endTime;\nendTime 1;\n"
+        "deltaT 1;\nwriteControl timeStep;\nwriteInterval 1;\nrunTimeModifiable true;\n")
+
+
 def write_list(name,cls,rows,formatter):
     with (POLY/name).open("w") as handle:
         handle.write(header(cls,name)+f"{len(rows)}\n(\n")
@@ -157,10 +164,7 @@ def main():
             handle.write(f"{p['name']}\n{{\n    type {p['type']};\n    nFaces {p['nFaces']};\n    startFace {p['startFace']};\n}}\n")
         handle.write(")\n")
     (CASE/"system").mkdir(exist_ok=True)
-    (CASE/"system"/"controlDict").write_text(
-        "FoamFile\n{ version 2.0; format ascii; class dictionary; object controlDict; }\n"
-        "application checkMesh;\nstartFrom startTime;\nstartTime 0;\nstopAt endTime;\nendTime 1;\n"
-        "deltaT 1;\nwriteControl timeStep;\nwriteInterval 1;\nrunTimeModifiable true;\n")
+    write_check_control_dict(CASE/"system"/"controlDict")
     (CASE/"0").mkdir(exist_ok=True)
     (CASE/"hydrofoil.foam").touch()
     (CASE/"Allcheck").write_text("#!/bin/sh\nset -eu\ncd \"$(dirname \"$0\")\"\ncheckMesh -allTopology -allGeometry > log.checkMesh 2>&1\ncat log.checkMesh\n")
