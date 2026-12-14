@@ -61,7 +61,7 @@ class Profile:
             else:
                 x=curve.at(ss,0)[:,0]
                 size=np.minimum.reduce([np.full(len(x),1.41),.30+.27*np.maximum(x,0),
-                           .49+.23*np.maximum(100-x,0),.63+.27*np.abs(x-45.7)])
+                           .49+.23*np.maximum(100-x,0),.63+.27*np.abs(x-self.center[0])])
                 cum=np.r_[0,np.cumsum(np.diff(ss)*.5*(1/size[:-1]+1/size[1:]))]
                 knots=np.interp(np.linspace(0,cum[-1],int(np.ceil(cum[-1]))+1),cum,ss)
             self.panel.extend([k]*(len(knots)-1));self.start.extend(knots[:-1]);self.end.extend(knots[1:])
@@ -293,16 +293,16 @@ def modify_coarsening_front(x,prev,coarse,thickness):
 
 
 
-def layer_stack(m,surf):
+def layer_stack(m,surf,heights=HEIGHTS):
     levels=surf.levels
     wall=levels[4]['faces'];wall_ids=labels(surf.profile,levels[4])
     assert len(np.unique(np.concatenate(wall_ids))) == (46 if surf.profile.injectors else 1)
     x=surf.ring(4,0);prev=m.vertices(x);prev_lv=4
     for k in range(1,26):
         lv=sum(k<=j for j in TRANSITIONS)
-        lev=levels[lv];y=surf.ring(lv,HEIGHTS[k])
+        lev=levels[lv];y=surf.ring(lv,heights[k])
         if k in TRANSITIONS:
-            modify_coarsening_front(y,x,levels[lv-1],HEIGHTS[k]-HEIGHTS[k-1])
+            modify_coarsening_front(y,x,levels[lv-1],heights[k]-heights[k-1])
         cur=m.vertices(y)
         for kind,f,tag in zip(('wedge','hexahedron'),lev['faces'],labels(surf.profile,lev)):
             if not len(f):continue

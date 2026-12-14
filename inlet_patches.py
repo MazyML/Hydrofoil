@@ -18,19 +18,26 @@ from scipy.spatial import Delaunay
 from hydrofoil import CHORD_MM, SPAN_MM, plt, Poly3DCollection
 from matplotlib.colors import to_rgb
 from ribbed_hydrofoil import (
-    RIB_RADIUS_MM, RIB_X_MM, STL_RECORD, cross2, make_profile, triangulate_outline,
+    STL_RECORD, cross2, make_profile, triangulate_outline,
 )
 
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "naca_0015_45_inlets"
 COUNT = 45
+# The separate injector geometry needs room for its 1.7 mm high patch band.
+RIB_RADIUS_MM = 2.0
+RIB_X_MM = 45.7
 DIAMETER_MM = 1.0
 CENTER_HEIGHT_MM = 1.0  # Above the rib axis, on its downstream flank.
 RIM_POINTS = 96
 Y_CENTERS = -SPAN_MM / 2 + (np.arange(COUNT) + 0.5) * SPAN_MM / COUNT
 Y_GRID = np.linspace(-SPAN_MM / 2, SPAN_MM / 2, 401)
 HEIGHT_GRID = np.linspace(0.3, 1.7, 15)
+
+
+def make_inlet_profile():
+    return make_profile(radius=RIB_RADIUS_MM, rib_x=RIB_X_MM)
 
 
 def band_mesh():
@@ -85,7 +92,7 @@ def band_mesh():
 
 
 def build_mesh():
-    outline, upper, arc, center, x, z = make_profile()
+    outline, upper, arc, center, x, z = make_inlet_profile()
     theta = np.arctan2(arc[:, 1] - center[1], arc[:, 0] - center[0])
     low_angle, high_angle = np.arcsin(HEIGHT_GRID[[0, -1]] / RIB_RADIUS_MM)
     heights = HEIGHT_GRID[::-1]

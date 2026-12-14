@@ -15,9 +15,8 @@ import numpy as np
 from matplotlib.colors import to_rgb
 
 
-RIB_RADIUS_MM = 2.0
-# Seeded random placement is reproducible each time this script runs.
-RIB_X_MM = round(float(np.random.default_rng(20261125).uniform(35, 65)), 1)
+RIB_RADIUS_MM = 1.5
+RIB_X_MM = 41.7  # Chordwise distance from the leading edge before rotation.
 OUTPUT = Path(__file__).resolve().parent
 STL_RECORD = np.dtype([
     ("normal", "<f4", (3,)), ("vertices", "<f4", (3, 3)), ("attribute", "<u2")
@@ -28,23 +27,23 @@ def cross2(a, b):
     return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
 
 
-def make_profile():
+def make_profile(*, radius=RIB_RADIUS_MM, rib_x=RIB_X_MM):
     x, z = naca_0015()
     # Solve for two surface points separated by precisely one rib diameter.
-    lo, hi = 0.0, RIB_RADIUS_MM
+    lo, hi = 0.0, radius
     for _ in range(60):
         dx = (lo + hi) / 2
-        ends = np.array([[RIB_X_MM - dx, np.interp(RIB_X_MM - dx, x, z)],
-                         [RIB_X_MM + dx, np.interp(RIB_X_MM + dx, x, z)]])
-        if np.linalg.norm(ends[1] - ends[0]) > 2 * RIB_RADIUS_MM:
+        ends = np.array([[rib_x - dx, np.interp(rib_x - dx, x, z)],
+                         [rib_x + dx, np.interp(rib_x + dx, x, z)]])
+        if np.linalg.norm(ends[1] - ends[0]) > 2 * radius:
             hi = dx
         else:
             lo = dx
     center = ends.mean(axis=0)
-    tangent = (ends[1] - ends[0]) / (2 * RIB_RADIUS_MM)
+    tangent = (ends[1] - ends[0]) / (2 * radius)
     outward = np.array([-tangent[1], tangent[0]])
     theta = np.linspace(np.pi, 0, 181)
-    arc = center + RIB_RADIUS_MM * (
+    arc = center + radius * (
         np.cos(theta)[:, None] * tangent + np.sin(theta)[:, None] * outward)
     arc[[0, -1]] = ends
     left, right = x < ends[0, 0], x > ends[1, 0]
@@ -52,7 +51,7 @@ def make_profile():
                        np.column_stack((x[right], z[right]))))
     lower = np.column_stack((x[:0:-1], -z[:0:-1]))
     outline = np.vstack((upper, lower))
-    assert np.allclose(np.linalg.norm(arc - center, axis=1), RIB_RADIUS_MM)
+    assert np.allclose(np.linalg.norm(arc - center, axis=1), radius)
     assert np.all(arc[:, 1] >= np.interp(arc[:, 0], x, z) - 1e-10)
     assert np.allclose(outline[len(upper):], lower)
     return outline, upper, arc, center, x, z

@@ -11,14 +11,14 @@ os.environ.setdefault("MPLCONFIGDIR", "/tmp/hydrofoil-mpl")
 import numpy as np
 import gmsh
 from hydrofoil import naca_0015
-from ribbed_hydrofoil import make_profile
+from inlet_patches import make_inlet_profile
 
 OUT = Path(__file__).resolve().parent
 
 
 def build_body():
     occ = gmsh.model.occ
-    _, _, arc, center, _, _ = make_profile()
+    _, _, arc, center, _, _ = make_inlet_profile()
     x, z = naca_0015(points=241)
     first, last = arc[0], arc[-1]
     points = {}
@@ -136,7 +136,7 @@ def volume_mesh(body, wall, inlets, size_fields):
             assert kind==2
             triangle_nodes.append(np.asarray(nodes).reshape(-1,3))
     tri=coords[np.vstack(triangle_nodes)]
-    _,_,arc,_,_,_=make_profile()
+    _,_,arc,_,_,_=make_inlet_profile()
     distance=np.minimum(np.linalg.norm(tri[:,:,[0,2]]-arc[0],axis=2),
                         np.linalg.norm(tri[:,:,[0,2]]-arc[-1],axis=2))
     first_height=0.016

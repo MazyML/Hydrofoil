@@ -12,7 +12,7 @@ from matplotlib.collections import PolyCollection
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent))
-from ribbed_hydrofoil import make_profile
+from inlet_patches import make_inlet_profile
 
 data=np.load(HERE/"midspan_section.npz")
 points=data["points"][:,[0,2]]*1000
@@ -21,7 +21,7 @@ polys=[points[connectivity[a:b]] for a,b in zip(offsets[:-1],offsets[1:])]
 centers=np.array([p.mean(axis=0) for p in polys])
 quality=json.loads((HERE/"mesh_quality.json").read_text())
 layer_count=json.loads((HERE/"mesh_parameters.json").read_text())["layers"]
-outline,_,arc,center,_,_=make_profile()
+outline,_,arc,center,_,_=make_inlet_profile()
 ink="#17334a"
 plt.rcParams.update({"font.size":10,"font.family":"DejaVu Sans","text.color":ink,
                      "axes.labelcolor":ink,"xtick.color":ink,"ytick.color":ink})

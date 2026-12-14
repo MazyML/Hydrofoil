@@ -12,11 +12,17 @@ from rotate_quality_25 import rotated, taper, ANGLE
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-CASE = q.HERE / 'aoa8_wall_only_rib'
-IDS = q.CACHE / 'wall_only_rib_cell_ids.npz'
+CASE = q.HERE / 'aoa8_wall_only_rib_r15_x417'
+IDS = q.CACHE / 'wall_only_rib_r15_x417_cell_ids.npz'
 # Refine the spanwise rows where the first foil layer meets a sidewall.
 SIDEWALL_DISTANCES = np.array([.12, .29, .52, .79, 1.11])
 STATIONS = np.sort(np.r_[np.linspace(-100, 100, 91), -100+SIDEWALL_DISTANCES, 100-SIDEWALL_DISTANCES])
+# Widen layers 15 and 16 by 6 microns each at the last spanwise transition
+# to keep trailing-edge non-orthogonality below 70 degrees. Taper the offsets
+# to preserve the first layer, monotone growth and total stack thickness.
+HEIGHTS = q.HEIGHTS + np.interp(np.arange(len(q.HEIGHTS)),
+                                [0, 10, 14, 16, 17, 18, 20, 25],
+                                [0, 0, -.006, .006, .0095, .011, .011, 0])
 
 
 class OpenSurface:
@@ -80,6 +86,8 @@ def fill_outer(mesh, surface, points, front):
         ids[free] = mesh.vertices(np.column_stack((xz[:,0], y, xz[:,1])))
         if previous is not None:
             for faces, kind in ((triangles,'wedge'),(quads,'hexahedron')):
+                if not len(faces):
+                    continue
                 r = faces[:,::-1]
                 mesh.elements(kind,np.column_stack((previous[r], ids[r])))
         previous = ids
@@ -118,7 +126,7 @@ def build():
         profile = q.Profile(injectors=False)
         surf = OpenSurface(profile)
         mesh = q.Mesh()
-        top, front, wall, labels = q.layer_stack(mesh,surf)
+        top, front, wall, labels = q.layer_stack(mesh,surf,HEIGHTS)
         near_cells = mesh.ncell
         fill_outer(mesh,surf,top,front)
         for i, p in enumerate(mesh.points):
@@ -128,8 +136,9 @@ def build():
         q.CACHE.mkdir(exist_ok=True)
         mesh.finish(wall,labels,case=CASE,id_file=IDS,attached=True)
         write_fields()
-        stats = dict(cells=mesh.ncell,foil_layer_cells=near_cells,foil_layer_heights_mm=np.diff(q.HEIGHTS).tolist(),
+        stats = dict(cells=mesh.ncell,foil_layer_cells=near_cells,foil_layer_heights_mm=np.diff(HEIGHTS).tolist(),
                      domain_bounds_mm=[[-100,-100,-100],[300,100,100]],aoa_deg=8,
+                     rib_radius_mm=round(float(profile.radius),10),rib_x_mm=float(profile.center[0]),
                      spanwise_stations_at_outer_foil_ring_mm=STATIONS.tolist())
         (CASE/'quality.json').write_text(json.dumps(stats,indent=2)+'\n')
         print('Built',mesh.ncell,'cells.',flush=True)
