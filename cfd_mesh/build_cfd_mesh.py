@@ -11,7 +11,8 @@ os.environ.setdefault("MPLCONFIGDIR", "/tmp/hydrofoil-mpl")
 import numpy as np
 import gmsh
 from hydrofoil import naca_0015
-from ribbed_hydrofoil import make_profile
+from ribbed_hydrofoil import make_profile, RIB_X_MM, RIB_RADIUS_MM
+from inlet_patches import DIAMETER_MM, NORMAL, Y_CENTERS
 
 OUT = Path(__file__).resolve().parent
 
@@ -46,8 +47,9 @@ def build_body():
     rib = [(d, t) for d, t in bound if gmsh.model.getType(d, t) == "Cylinder"
            and occ.getCenterOfMass(d, t)[0] > center[0]]
     assert len(rib) == 1, rib
-    yc = -100 + (np.arange(45) + 0.5)*200/45
-    cutters = [(3, occ.addCylinder(center[0], float(y), center[1]+1, 5, 0, 0, 0.5)) for y in yc]
+    yc = Y_CENTERS
+    cutters = [(3, occ.addCylinder(center[0], float(y), center[1],
+                                   *(2*RIB_RADIUS_MM*NORMAL), DIAMETER_MM/2)) for y in yc]
     patches, _ = occ.intersect(rib, cutters, removeObject=False, removeTool=True)
     assert len(patches) == 45 and all(d == 2 for d,t in patches), patches
     result, mapping = occ.fragment([(3, body)], patches)
@@ -57,10 +59,11 @@ def build_body():
     body = volumes[0]
     boundaries = gmsh.model.getBoundary([(3,body)], oriented=False)
     inlet_tags = []
+    area = math.pi*(DIAMETER_MM/2)**2
     for y in yc:
         candidates = [t for d,t in boundaries
                       if abs(occ.getCenterOfMass(d,t)[1]-y) < 0.01
-                      and 0.85 < occ.getMass(d,t) < 1.0]
+                      and area <= occ.getMass(d,t) < 1.3*area]
         assert len(candidates) == 1, (y, candidates)
         inlet_tags.append(candidates[0])
     wall_tags = [t for d,t in boundaries if t not in inlet_tags]
@@ -85,7 +88,8 @@ def sizing(wall, inlets):
                        "DistMin":0.15, "DistMax":2.0, "StopAtDistMax":1}.items():
         f.setNumber(ports,name,value)
     rib = f.add("Box")
-    for name,value in {"VIn":0.25, "VOut":100, "XMin":43.3,"XMax":48.2,
+    margin = RIB_RADIUS_MM + 0.5
+    for name,value in {"VIn":0.25, "VOut":100, "XMin":RIB_X_MM-margin,"XMax":RIB_X_MM+margin,
                        "YMin":-100.5,"YMax":100.5,"ZMin":6.6,"ZMax":9.6,
                        "Thickness":2}.items():f.setNumber(rib,name,value)
     wake = f.add("Box")

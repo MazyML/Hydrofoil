@@ -22,10 +22,11 @@ NY=len(YS)-1
 # Keep the original first height and total displacement. Spread the early
 # through-thickness growth over both sides of each 2:1 face transition.
 from scipy.optimize import brentq
-EARLY=np.array([.008,.019,.042,.079,.102,.113,.123,.138,.150,.163])
+EARLY=np.array([.008,.019,.042,.079,.102,.113,.123,.138,.150,.163,.170,.175,.180,.185])
 TOTAL=.04*(1.2**25-1)
-ratio=brentq(lambda r: EARLY.sum()+sum(.17*r**np.arange(15))-TOTAL,1.,1.1)
-HEIGHTS=np.r_[0.,np.cumsum(np.r_[EARLY,.17*ratio**np.arange(15)])]
+# Give the last spanwise transition enough height to keep face angles below 70 degrees.
+ratio=brentq(lambda r: EARLY.sum()+sum(.19*r**np.arange(11))-TOTAL,1.,1.1)
+HEIGHTS=np.r_[0.,np.cumsum(np.r_[EARLY,.19*ratio**np.arange(11)])]
 TRANSITIONS=(4,8,12,15)
 I=np.int32
 
@@ -34,7 +35,9 @@ class Profile:
     def __init__(self):
         src,spec=load_geometry(HERE.parent/'naca_0015_45_inlets.zip')
         self.ports=spec['inlets']
-        self.zc=spec['inlets'][0]['center_z_mm']
+        self.port_radius=spec['inlet_diameter_mm']/2
+        nx,_,nz=spec['projection_axis']
+        self.port_angle=np.arctan2(nz,nx)
         p=end_outline(src)[:,[0,2]]
         t=np.roll(p,-1,axis=0)-p;t/=norm(t)[:,None]
         a,b,u,l=np.flatnonzero(dot(t,np.roll(t,1,axis=0))<np.cos(np.pi/4))
@@ -48,17 +51,26 @@ class Profile:
         for k,curve in enumerate(self.pan):
             ss=np.linspace(0,curve.length,4001)
             if k==1:
-                svals=(self.angle-np.arcsin((self.zc+np.array([.5,0,-.5])-self.center[1])/self.radius))*self.radius
-                cuts=[0,*svals,curve.length]
-                knots=np.r_[np.linspace(0,cuts[1],8),cuts[2],cuts[3],np.linspace(cuts[3],curve.length,4)[1:]]
+                self.arc_scale=curve.length/np.pi
+                self.port_s=(self.angle-self.port_angle)*self.arc_scale
+                self.half_arc=self.arc_scale*np.arcsin(self.port_radius/self.radius)
+                lo,hi=self.port_s-self.half_arc,self.port_s+self.half_arc
+                assert 0 < lo < hi < curve.length
+                # Allocate intervals around the rim in proportion to arc length.
+                before,across,after=np.maximum(1,np.rint(np.diff([0,lo,hi,curve.length])/.5).astype(int))
+                knots=np.r_[np.linspace(0,lo,before+1),np.linspace(lo,hi,across+1)[1:],
+                            np.linspace(hi,curve.length,after+1)[1:]]
+                self.rib_u0=len(self.panel)
+                self.rib_intervals=len(knots)-1
+                self.port_u0=self.rib_u0+before
+                self.port_u1=self.port_u0+across
             elif k==3:knots=np.linspace(0,curve.length,4)
             else:
                 x=curve.at(ss,0)[:,0]
                 size=np.minimum.reduce([np.full(len(x),1.41),.30+.27*np.maximum(x,0),
-                           .49+.23*np.maximum(100-x,0),.63+.27*np.abs(x-45.7)])
+                           .49+.23*np.maximum(100-x,0),.63+.27*np.abs(x-self.center[0])])
                 cum=np.r_[0,np.cumsum(np.diff(ss)*.5*(1/size[:-1]+1/size[1:]))]
                 knots=np.interp(np.linspace(0,cum[-1],int(np.ceil(cum[-1]))+1),cum,ss)
-            if k==1:self.port_u0=len(self.panel)+7;self.port_u1=self.port_u0+2
             self.panel.extend([k]*(len(knots)-1));self.start.extend(knots[:-1]);self.end.extend(knots[1:])
         self.panel=np.array(self.panel);self.start=np.array(self.start);self.end=np.array(self.end)
         self.m=len(self.panel)
@@ -70,23 +82,35 @@ class Profile:
         result=np.zeros((len(u),3))
         yc=-100+(np.minimum(44,np.maximum(0,np.floor((y+100)/PITCH)))+.5)*PITCH
         yy=y.copy()
-        rib=(k==1)&(s>self.angle*self.radius-.5*np.pi*self.radius)
+        rib=(k==1)|(k==2)
         if np.any(rib):
-            phi=self.angle-s[rib]/self.radius
-            z=self.center[1]+self.radius*np.sin(phi)
-            Y=(y[rib]-yc[rib])/(PITCH/4);Z=(z-self.zc)/.5
-            w=np.maximum(abs(Y),abs(Z))
-            blend=np.clip(2-w,0,1)*np.clip((1.92-abs(Z))/.92,0,1)
+            # Use coordinates in the tangent plane at the port center. Extend
+            # the spanwise displacement across the nearby rib/foil junction.
+            length=self.pan[1].length
+            on_arc=k[rib]==1
+            sr=np.where(on_arc,s[rib],length+s[rib])
+            Y=(y[rib]-yc[rib])/(PITCH/4)
+            Z=(self.port_s-sr)/self.half_arc
+            a,b=np.clip(Y,-1,1),np.clip(Z,-1,1)
+            polar=np.maximum(abs(a),abs(b))/np.maximum(np.hypot(a,b),1e-30)
+            blend=np.clip(2-abs(Y),0,1)
             if not expand_tips:
                 # The physical inlet rims end inside |y| < 98.89 parametric mm.
                 # Remove the far-field port warp before the wall-aligned rows.
                 blend*=np.clip((99.32-abs(y[rib]))/(99.32-98.89),0,1)
-            # On the square, project onto concentric circles in the requested y-z plane.
-            polar=w/np.maximum(np.hypot(Y,Z),1e-30)
             fade=max(0,1-h/2.)**2
-            yy[rib]+=fade*blend*(.5*Y*polar-(y[rib]-yc[rib]))
-            z+=fade*blend*.5*Z*(polar-1)
-            s[rib]=(self.angle-np.arcsin(np.clip((z-self.center[1])/self.radius,-1,1)))*self.radius
+            # At the lower rim, spread the remaining spanwise shift across
+            # the foil so the first coarsening layer stays smooth at the walls.
+            span_weight=np.clip(2-abs(Z),0,1)
+            junction_weight=max(0,2-(length-self.port_s)/self.half_arc)
+            span_weight[~on_arc]=junction_weight*np.clip(1-(sr[~on_arc]-length)/1.2,0,1)
+            yy[rib]+=fade*blend*span_weight*(self.port_radius*a*polar-PITCH/4*a)
+            target=self.arc_scale*np.arcsin(self.port_radius*b*polar/self.radius)
+            tail=(length-sr)/(length-self.port_s-self.half_arc)
+            sr+=fade*blend*np.clip(np.minimum(2-Z,tail),0,1)*(self.half_arc*b-target)
+            # Return to uniform arc spacing in the outer layers.
+            regular=(u[rib]-self.rib_u0)*length/self.rib_intervals
+            s[rib]=np.where(on_arc,sr+min(h/2,1)*(regular-sr),s[rib])
         start=np.zeros(5);end=np.array([p.length for p in self.pan])
         if h:
             for i in range(4):

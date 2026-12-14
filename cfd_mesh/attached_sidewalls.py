@@ -8,9 +8,9 @@ from scipy.spatial import cKDTree
 import correct_quality as q
 from rotate_quality_25 import rotated, taper, ANGLE
 
-CASE = q.HERE / 'aoa8_attached_walls'
+CASE = q.HERE / 'aoa8_attached_r15_ports05_x417_h06'
 REFERENCE = q.HERE / 'quality_25_aoa8'
-IDS = q.CACHE / 'attached_cell_ids.npz'
+IDS = q.CACHE / 'attached_r15_ports05_x417_h06_ids.npz'
 # End the fine wall band at the parameter-space rim of the outermost port.
 END_DIST = np.array([.12, .29, .52, .79, q.PITCH/4])
 STATIONS = np.sort(np.r_[np.linspace(-100, 100, 91), -100+END_DIST, 100-END_DIST])
@@ -77,6 +77,8 @@ def fill_outer(mesh, surface, points, front):
         ids[free] = mesh.vertices(np.column_stack((xz[:,0], y, xz[:,1])))
         if previous is not None:
             for faces, kind in ((triangles,'wedge'),(quads,'hexahedron')):
+                if not len(faces):
+                    continue
                 r = faces[:,::-1]
                 mesh.elements(kind,np.column_stack((previous[r], ids[r])))
         previous = ids
@@ -112,6 +114,10 @@ def build():
         mesh.finish(wall,labels,case=CASE,id_file=IDS,attached=True)
         write_fields()
         stats = dict(cells=mesh.ncell,foil_layer_cells=near_cells,foil_layer_heights_mm=np.diff(q.HEIGHTS).tolist(),
+                     rib_axis_xz_mm=profile.center.tolist(),rib_radius_mm=float(profile.radius),
+                     port_radius_mm=profile.port_radius,port_count=len(profile.ports),
+                     port_center_height_mm=profile.ports[0]['center_z_mm']-profile.center[1],
+                     port_projection_angle_deg=float(np.rad2deg(profile.port_angle)),
                      domain_bounds_mm=[[-100,-100,-100],[300,100,100]],aoa_deg=8,
                      spanwise_stations_at_outer_foil_ring_mm=STATIONS.tolist())
         (CASE/'quality.json').write_text(json.dumps(stats,indent=2)+'\n')

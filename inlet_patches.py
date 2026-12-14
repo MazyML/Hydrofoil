@@ -1,8 +1,8 @@
 """Create 45 separately named, downstream-facing patches on the rib surface.
 
 Run: python3 inlet_patches.py
-Coordinates are millimetres. Each patch is the projection of a diameter 1 mm
-circle in the y-z plane onto the +x flank of the cylindrical rib. This imprints
+Coordinates are millimetres. Each circle is projected from the local tangent
+plane along the surface normal at its center onto the downstream flank. This imprints
 boundary regions without adding bores, a plenum, or internal supply passages.
 """
 
@@ -26,32 +26,42 @@ ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "naca_0015_45_inlets"
 COUNT = 45
 DIAMETER_MM = 1.0
-CENTER_HEIGHT_MM = 1.0  # Above the rib axis, on its downstream flank.
+CENTER_HEIGHT_MM = 0.6  # Above the rib axis, on its downstream flank.
+ANGLE = np.arcsin(CENTER_HEIGHT_MM / RIB_RADIUS_MM)
+NORMAL = np.array([np.cos(ANGLE), 0., np.sin(ANGLE)])
+TANGENT = np.array([-np.sin(ANGLE), 0., np.cos(ANGLE)])
 RIM_POINTS = 96
 Y_CENTERS = -SPAN_MM / 2 + (np.arange(COUNT) + 0.5) * SPAN_MM / COUNT
 Y_GRID = np.linspace(-SPAN_MM / 2, SPAN_MM / 2, 401)
-HEIGHT_GRID = np.linspace(0.3, 1.7, 15)
+HALF_BAND = DIAMETER_MM / 2 + 0.035
+HEIGHT_GRID = np.linspace(-HALF_BAND, HALF_BAND, 23)
+
+
+def rib_offsets(h):
+    """Map tangent-plane heights to x,z offsets from the rib axis."""
+    radial = np.sqrt(RIB_RADIUS_MM**2 - h**2)
+    return radial[:, None] * NORMAL[[0, 2]] + h[:, None] * TANGENT[[0, 2]]
 
 
 def band_mesh():
-    """Triangulate the y-z band with explicit circular region interfaces."""
+    """Triangulate in the tangent plane with explicit circular interfaces."""
     y, h = np.meshgrid(Y_GRID, HEIGHT_GRID)
     background = np.column_stack((y.ravel(), h.ravel()))
     nearest = np.argmin(abs(background[:, 0, None] - Y_CENTERS), axis=1)
     distance = np.hypot(background[:, 0] - Y_CENTERS[nearest],
-                        background[:, 1] - CENTER_HEIGHT_MM)
+                        background[:, 1])
     chunks = [background[distance > DIAMETER_MM / 2 + 0.025]]
     size = len(chunks[0])
     rims = []
     for center_y in Y_CENTERS:
-        chunks.append(np.array([[center_y, CENTER_HEIGHT_MM]]))
+        chunks.append(np.array([[center_y, 0.]]))
         size += 1
         for ring in range(1, 5):
             n = RIM_POINTS * ring // 4
             phi = np.arange(n) * 2 * np.pi / n
             radius = DIAMETER_MM / 2 * ring / 4
             coords = np.column_stack((center_y + radius * np.cos(phi),
-                                      CENTER_HEIGHT_MM + radius * np.sin(phi)))
+                                      radius * np.sin(phi)))
             if ring == 4:
                 rims.append(np.arange(size, size + n))
             chunks.append(coords)
@@ -66,7 +76,7 @@ def band_mesh():
     centroid = points[faces].mean(axis=1)
     nearest = np.argmin(abs(centroid[:, 0, None] - Y_CENTERS), axis=1)
     distance = np.hypot(centroid[:, 0] - Y_CENTERS[nearest],
-                        centroid[:, 1] - CENTER_HEIGHT_MM)
+                        centroid[:, 1])
     labels = np.where(distance < DIAMETER_MM / 2, nearest + 1, 0)
 
     # Verify all 96 segments of every inlet perimeter are actual mesh edges.
@@ -87,10 +97,9 @@ def band_mesh():
 def build_mesh():
     outline, upper, arc, center, x, z = make_profile()
     theta = np.arctan2(arc[:, 1] - center[1], arc[:, 0] - center[0])
-    low_angle, high_angle = np.arcsin(HEIGHT_GRID[[0, -1]] / RIB_RADIUS_MM)
-    heights = HEIGHT_GRID[::-1]
-    band_arc = np.column_stack((center[0] + np.sqrt(RIB_RADIUS_MM**2 - heights**2),
-                                center[1] + heights))
+    low_angle, high_angle = ANGLE + np.arcsin(HEIGHT_GRID[[0, -1]] / RIB_RADIUS_MM)
+    assert theta[-1] < low_angle < high_angle < np.pi / 2
+    band_arc = center + rib_offsets(HEIGHT_GRID[::-1])
     before, after = arc[theta > high_angle], arc[theta < low_angle]
     modified_arc = np.vstack((before, band_arc, after))
     arc_start = int(np.flatnonzero(np.all(upper == arc[0], axis=1))[0])
@@ -144,10 +153,8 @@ def build_mesh():
         face(tuple(edge_vertices[i][-1] for i in cap))
 
     points, band_faces, labels = band_mesh()
-    band_ids = np.array([
-        vertex((center[0] + np.sqrt(RIB_RADIUS_MM**2 - height**2), yp, center[1] + height))
-        for yp, height in points
-    ])
+    xz = center + rib_offsets(points[:, 1])
+    band_ids = np.array([vertex(p) for p in np.column_stack((xz[:, 0], points[:, 0], xz[:, 1]))])
     for triangle, label in zip(band_ids[band_faces], labels):
         face(tuple(triangle), int(label))
     return np.asarray(vertices, dtype=np.float32), np.asarray(faces), np.asarray(groups), center, outline
@@ -253,15 +260,14 @@ def verify_files(groups, center):
         ids, degrees = np.unique(seam, return_counts=True)
         assert len(ids) == RIM_POINTS and np.all(degrees == 2)
         rim = vertices[ids]
-        radius = np.hypot(rim[:, 1] - center_y,
-                          rim[:, 2] - center[1] - CENTER_HEIGHT_MM)
+        radius = np.hypot(rim[:, 1] - center_y, (rim - [center[0], center_y, center[1]]) @ TANGENT)
         assert np.allclose(radius, DIAMETER_MM / 2, atol=6e-6, rtol=0)
         patch_tri = triangles[groups == group]
         patch_cross = np.cross(patch_tri[:, 1] - patch_tri[:, 0],
                                patch_tri[:, 2] - patch_tri[:, 0])
-        projected_area = patch_cross[:, 0].sum() / 2
+        projected_area = patch_cross.sum(axis=0) @ NORMAL / 2
         curved_area = np.linalg.norm(patch_cross, axis=1).sum() / 2
-        assert np.isclose(projected_area, np.pi / 4, rtol=0.001)
+        assert np.isclose(projected_area, np.pi * (DIAMETER_MM / 2)**2, rtol=0.001)
         on_rib = np.linalg.norm(patch_tri[:, :, [0, 2]] - center, axis=2)
         assert np.allclose(on_rib, RIB_RADIUS_MM, atol=5e-6, rtol=0)
         individual = np.fromfile(OUT / "individual_inlets" / f"{region_name(group)}.stl",
@@ -291,12 +297,13 @@ def write_metadata(report, verification):
         "units": "mm", "chord_mm": CHORD_MM, "span_mm": SPAN_MM,
         "rib_radius_mm": RIB_RADIUS_MM, "rib_x_mm": RIB_X_MM,
         "inlet_count": COUNT, "inlet_diameter_mm": DIAMETER_MM,
-        "diameter_definition": "Circle in y-z plane projected along x onto curved rib surface",
+        "center_height_above_rib_axis_mm": CENTER_HEIGHT_MM,
+        "diameter_definition": "Circle in the tangent plane at the patch center",
+        "projection_axis": NORMAL.tolist(),
         "center_spacing_mm": SPAN_MM / COUNT,
         "first_and_last_center_y_mm": [float(Y_CENTERS[0]), float(Y_CENTERS[-1])],
         "end_clearance_to_patch_rim_mm": SPAN_MM / (2 * COUNT) - DIAMETER_MM / 2,
-        "orientation": "trailing-edge side, downstream +x",
-        "intended_injection_direction": [1, 0, 0],
+        "orientation": "trailing-edge side, local surface normal",
         "geometry_type": "Conforming surface boundary regions; no internal ducts",
         "verification": verification, "inlets": report,
     }
@@ -310,18 +317,18 @@ def write_metadata(report, verification):
         "All coordinates are in MILLIMETRES. Scale coordinates by 0.001 if your\n"
         "simulation uses metres. Chord = 100 mm; span = 200 mm.\n\n"
         "Geometry\n"
-        "- Upper rib: radius 2 mm, axis x = 45.7 mm, full 200 mm span.\n"
+        f"- Upper rib: radius {RIB_RADIUS_MM:g} mm, axis x = {RIB_X_MM:g} mm, full 200 mm span.\n"
         "- 45 non-overlapping patches on the trailing-edge (+x) side.\n"
-        "- Diameter 1 mm is measured in the y-z plane, looking along x.\n"
+        f"- Diameter {DIAMETER_MM:g} mm is measured in the tangent plane at each center.\n"
         "  The circular outlines are projected onto the curved cylindrical wall.\n"
         "  Surface areas therefore exceed the projected circular areas.\n"
-        "- Centers are 1 mm above the rib axis and spaced 4.444444 mm apart.\n"
+        f"- Centers are {CENTER_HEIGHT_MM:g} mm above the rib axis and spaced {SPAN_MM / COUNT:.6f} mm apart.\n"
         "- First/last center y = -97.777778 / +97.777778 mm.\n"
-        "- End clearance from the circular patch rim = 1.722222 mm.\n"
+        f"- End clearance from the circular patch rim = {metadata['end_clearance_to_patch_rim_mm']:.6f} mm.\n"
         "- Patches partition the existing outer surface. No bores or supply\n"
         "  passages are modeled; inlet velocity, gas fraction and flow rate\n"
         "  remain to be assigned in the future CFD setup. Local surface normals\n"
-        "  vary with curvature; the intended injection vector is +x.\n\n"
+        "  vary with curvature.\n\n"
         "Files and boundary assignment\n"
         "- named_regions.stl: ASCII STL with 46 solid names: hydrofoil_wall and\n"
         "  air_inlet_001 through air_inlet_045. Region-name support depends on\n"
@@ -347,7 +354,7 @@ def preview(records, groups, report, center):
     ink, blue, orange = "#17334a", "#1684a7", "#ffae39"
     fig.text(0.055, 0.95, "45 downstream air inlet patches", fontsize=24, weight="bold", color=ink)
     fig.text(0.055, 0.907,
-             "Ø1 mm · 4.44 mm pitch · Trailing-edge side (+x) · Rib radius 2 mm", color=ink, fontsize=12)
+             f"Ø{DIAMETER_MM:g} mm · 4.44 mm pitch · Trailing-edge side · Rib radius {RIB_RADIUS_MM:g} mm", color=ink, fontsize=12)
     view = fig.add_axes((0.02, 0.16, 0.61, 0.70), projection="3d")
     tri = records["vertices"].astype(float)
     colors = np.tile(to_rgb(blue), (len(tri), 1))
@@ -374,19 +381,19 @@ def preview(records, groups, report, center):
     phi = np.linspace(0, 2 * np.pi, RIM_POINTS + 1)
     for group in (22, 23, 24):
         row = report[group - 1]
-        yp = row["center_y_mm"] + 0.5 * np.cos(phi)
-        zp = row["center_z_mm"] + 0.5 * np.sin(phi)
+        yp = row["center_y_mm"] + DIAMETER_MM / 2 * np.cos(phi)
+        zp = DIAMETER_MM / 2 * np.sin(phi)
         detail.fill(yp, zp, color=orange, ec=ink, lw=0.8)
-        detail.text(row["center_y_mm"], row["center_z_mm"] - 0.85,
+        detail.text(row["center_y_mm"], -1.45,
                     f"{group:03d}", ha="center", fontsize=9, color=ink)
     detail.set_facecolor("#d5eaf1")
-    detail.set(xlim=(-6.3, 6.3), ylim=(center[1] - 0.1, center[1] + 2.15),
-               xlabel="y · span (mm)", ylabel="z (mm)")
+    detail.set(xlim=(-6.3, 6.3), ylim=(-1.8, 1.4),
+               xlabel="y · span (mm)", ylabel="Tangent (mm)")
     detail.set_aspect("equal")
-    detail.set_title("Patch detail · viewed along x", fontsize=11, color=ink, pad=12)
+    detail.set_title("Patch detail · tangent plane", fontsize=11, color=ink, pad=12)
     detail.grid(alpha=0.12)
     fig.text(0.69, 0.32, "Orange = air inlet regions\nBlue = hydrofoil wall\n\n"
-             "45 separate patches\n1.72 mm clearance at each span end", fontsize=11,
+             f"45 separate patches\n{SPAN_MM / (2 * COUNT) - DIAMETER_MM / 2:.2f} mm clearance at each span end", fontsize=11,
              linespacing=1.65, color=ink)
     fig.text(0.055, 0.065,
              "Circular outlines are projected onto the curved rib; wall and inlets share matching edges.",

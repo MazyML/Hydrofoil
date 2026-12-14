@@ -15,9 +15,8 @@ import numpy as np
 from matplotlib.colors import to_rgb
 
 
-RIB_RADIUS_MM = 2.0
-# Seeded random placement is reproducible each time this script runs.
-RIB_X_MM = round(float(np.random.default_rng(20261125).uniform(35, 65)), 1)
+RIB_RADIUS_MM = 1.5
+RIB_X_MM = 41.7  # Chordwise distance from the leading edge before rotation.
 OUTPUT = Path(__file__).resolve().parent
 STL_RECORD = np.dtype([
     ("normal", "<f4", (3,)), ("vertices", "<f4", (3, 3)), ("attribute", "<u2")

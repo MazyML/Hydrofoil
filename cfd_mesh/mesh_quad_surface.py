@@ -97,8 +97,11 @@ def geometry(source, spec):
     downstream, = [(d,t) for d,t in gmsh.model.getBoundary([(3,body)], oriented=False)
                    if gmsh.model.getType(d,t) == 'Cylinder' and occ.getCenterOfMass(d,t)[0] > center[0]]
     ports = spec['inlets']
-    cutters = [(3,occ.addCylinder(center[0], port['center_y_mm'], port['center_z_mm'],
-                                  2*radius, 0, 0, port['diameter_mm']/2)) for port in ports]
+    axis = np.asarray(spec.get('projection_axis', [1., 0., 0.]))
+    cutters = []
+    for port in ports:
+        origin = np.array([port['center_x_mm'], port['center_y_mm'], port['center_z_mm']]) - radius*axis
+        cutters.append((3, occ.addCylinder(*origin, *(2*radius*axis), port['diameter_mm']/2)))
     discs, _ = occ.intersect([downstream], cutters, removeObject=False)
     pieces, mapping = occ.fragment([(3,body)], discs)
     occ.synchronize()
@@ -259,17 +262,20 @@ def run(archive, out, sizes):
     seam_edges=pairs[region_pairs[:,0]!=region_pairs[:,1]]
     projected_area_errors=[]
     max_radial_error=0.
+    nx,_,nz=spec.get('projection_axis',[1.,0.,0.])
+    basis=np.array([[0.,1.,0.],[-nz,0.,nx]]).T
     for port in spec['inlets']:
         group=int(source.field_data[port['name']][0])
         rim=seam_edges[(rims==group).any(axis=1)]
         nodes,degree=np.unique(rim,return_counts=True)
         if not np.all(degree==2):
             raise ValueError('Broken inlet rim: '+port['name'])
-        radius=np.hypot(points[nodes,1]-port['center_y_mm'],points[nodes,2]-port['center_z_mm'])
+        center=np.array([port['center_x_mm'],port['center_y_mm'],port['center_z_mm']])
+        radius=np.linalg.norm((points[nodes]-center)@basis,axis=1)
         max_radial_error=max(max_radial_error,float(abs(radius-port['diameter_mm']/2).max()))
         projected=0.
         for faces,groups in zip(blocks,mesh.cell_data['gmsh:physical']):
-            yz=points[faces[groups==group],1:]
+            yz=(points[faces[groups==group]]-center)@basis
             following=np.roll(yz,-1,axis=1)
             projected+=((yz[:,:,0]*following[:,:,1]-yz[:,:,1]*following[:,:,0]).sum()/2)
         projected_area_errors.append(abs(abs(projected)/port['projected_area_mm2']-1))
