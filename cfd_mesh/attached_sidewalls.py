@@ -12,8 +12,11 @@ from rotate_quality_25 import rotated, taper, ANGLE
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-CASE = q.HERE / 'aoa8_wall_only_rib_r15_x417'
-IDS = q.CACHE / 'wall_only_rib_r15_x417_cell_ids.npz'
+CASE = q.HERE / 'aoa8_wall_only_rib_r15_x417_cavitation_x20'
+IDS = q.CACHE / f'{CASE.name}_ids.npz'
+UPPER_SIZE_MM = 0.8
+CAVITATION_HEIGHT_MM = 20.0
+CAVITATION_EXTENSION_MM = 20.0
 # Refine the spanwise rows where the first foil layer meets a sidewall.
 SIDEWALL_DISTANCES = np.array([.12, .29, .52, .79, 1.11])
 STATIONS = np.sort(np.r_[np.linspace(-100, 100, 91), -100+SIDEWALL_DISTANCES, 100-SIDEWALL_DISTANCES])
@@ -66,7 +69,20 @@ class OpenSurface:
 def fill_outer(mesh, surface, points, front):
     m = surface.profile.m
     ring = points[:m][:,[0,2]]
-    section, rim, triangles, quads = q.outer_section(ring)
+    # Follow the top of the wall layers through the first trailing-edge
+    # vertex. Extend along world +x, expressed in the unrotated foil frame.
+    upper = ring[:np.count_nonzero(surface.profile.panel < 3) + 1]
+    downstream = CAVITATION_EXTENSION_MM * np.array([np.cos(ANGLE), np.sin(ANGLE)])
+    upper = np.vstack((upper, upper[-1] + downstream))
+    band = CAVITATION_HEIGHT_MM - HEIGHTS[-1]
+
+    def cavitation_size(x, z):
+        base = np.interp(x, upper[:,0], upper[:,1])
+        dx = max(upper[0,0] - x, 0., x - upper[-1,0])
+        dz = max(base - z, 0., z - base - band)
+        return UPPER_SIZE_MM + .28 * np.hypot(dx, dz)
+
+    section, rim, triangles, quads = q.outer_section(ring, size_limit=cavitation_size)
     free = np.ones(len(section), bool)
     free[rim] = False
     xz = section[free]
@@ -123,7 +139,7 @@ def build():
     gmsh.initialize()
     gmsh.option.setNumber('General.Terminal', 0)
     try:
-        profile = q.Profile(injectors=False)
+        profile = q.Profile(injectors=False, upper_size_mm=UPPER_SIZE_MM)
         surf = OpenSurface(profile)
         mesh = q.Mesh()
         top, front, wall, labels = q.layer_stack(mesh,surf,HEIGHTS)
@@ -137,6 +153,8 @@ def build():
         mesh.finish(wall,labels,case=CASE,id_file=IDS,attached=True)
         write_fields()
         stats = dict(cells=mesh.ncell,foil_layer_cells=near_cells,foil_layer_heights_mm=np.diff(HEIGHTS).tolist(),
+                     upper_target_size_mm=UPPER_SIZE_MM,cavitation_height_mm=CAVITATION_HEIGHT_MM,
+                     cavitation_extension_x_mm=CAVITATION_EXTENSION_MM,
                      domain_bounds_mm=[[-100,-100,-100],[300,100,100]],aoa_deg=8,
                      rib_radius_mm=round(float(profile.radius),10),rib_x_mm=float(profile.center[0]),
                      spanwise_stations_at_outer_foil_ring_mm=STATIONS.tolist())
