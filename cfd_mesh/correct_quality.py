@@ -32,7 +32,7 @@ I=np.int32
 
 
 class Profile:
-    def __init__(self):
+    def __init__(self, *, upper_size_mm=None):
         src,spec=load_geometry(HERE.parent/'naca_0015_45_inlets.zip')
         self.ports=spec['inlets']
         self.port_radius=spec['inlet_diameter_mm']/2
@@ -69,6 +69,9 @@ class Profile:
                 x=curve.at(ss,0)[:,0]
                 size=np.minimum.reduce([np.full(len(x),1.41),.30+.27*np.maximum(x,0),
                            .49+.23*np.maximum(100-x,0),.63+.27*np.abs(x-self.center[0])])
+                # The two upper panels flank the independently meshed rib.
+                if upper_size_mm is not None and k in (0,2):
+                    size=np.minimum(size,upper_size_mm)
                 cum=np.r_[0,np.cumsum(np.diff(ss)*.5*(1/size[:-1]+1/size[1:]))]
                 knots=np.interp(np.linspace(0,cum[-1],int(np.ceil(cum[-1]))+1),cum,ss)
             self.panel.extend([k]*(len(knots)-1));self.start.extend(knots[:-1]);self.end.extend(knots[1:])
@@ -130,7 +133,7 @@ class Profile:
         return result
 
 
-def planar(loops, size, recombine=False):
+def planar(loops, size, recombine=False, *, size_callback=None):
     gmsh.clear();gmsh.model.add('cross_section')
     wires=[]
     for ring in loops:
@@ -142,7 +145,14 @@ def planar(loops, size, recombine=False):
     gmsh.option.setNumber('Mesh.Algorithm',6);gmsh.option.setNumber('Mesh.MeshSizeMax',size)
     gmsh.option.setNumber('Mesh.MeshSizeExtendFromBoundary',1)
     if recombine:gmsh.model.mesh.setRecombine(2,tag)
-    gmsh.model.mesh.generate(2)
+    # gmsh.clear() discards callbacks registered on the previous model.
+    if size_callback is not None:
+        gmsh.model.mesh.setSizeCallback(size_callback)
+    try:
+        gmsh.model.mesh.generate(2)
+    finally:
+        if size_callback is not None:
+            gmsh.model.mesh.removeSizeCallback()
     tags,coords,_=gmsh.model.mesh.getNodes();p=coords.reshape(-1,3)[:,:2].copy()
     remap=np.zeros(int(tags.max())+1,I);remap[tags]=np.arange(len(tags))
     cells={}
@@ -345,15 +355,14 @@ def boundary_box():
                     np.column_stack((xs[-2::-1],np.full(len(xs)-1,100))),np.column_stack((np.full(len(zs)-2,-100),zs[-2:0:-1]))))
 
 
-def outer_section(ring):
+def outer_section(ring, *, size_limit=None):
     exterior=boundary_box();origin=np.array([100.,0.]);box=origin+(exterior-origin)*[.94,.88];tree=cKDTree(ring)
     def size(dim,tag,xx,zz,_z,lc):
         distance=tree.query([xx,zz])[0]
         wake=3.6+.045*max(0,xx-100)+.48*max(0,abs(zz)-5) if xx>95 else 24
-        return min(15.,1.25+.37*distance,wake)
-    gmsh.model.mesh.setSizeCallback(size)
-    try: pts,faces=planar([box,ring],15.,True)
-    finally:gmsh.model.mesh.removeSizeCallback()
+        target=min(15.,1.25+.37*distance,wake)
+        return target if size_limit is None else min(target,size_limit(xx,zz))
+    pts,faces=planar([box,ring],15.,True,size_callback=size)
     dist,pid=cKDTree(pts).query(ring);assert max(dist)<1e-7
     f3=faces.get(3,np.empty((0,3),I));f4=faces.get(4,np.empty((0,4),I))
     d,inner=cKDTree(pts).query(box);assert max(d)<1e-7

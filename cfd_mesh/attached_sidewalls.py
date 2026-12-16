@@ -8,9 +8,12 @@ from scipy.spatial import cKDTree
 import correct_quality as q
 from rotate_quality_25 import rotated, taper, ANGLE
 
-CASE = q.HERE / 'aoa8_attached_r15_ports05_x417_h06'
+CASE = q.HERE / 'aoa8_attached_r15_ports05_x417_h06_cavitation_x20'
 REFERENCE = q.HERE / 'quality_25_aoa8'
-IDS = q.CACHE / 'attached_r15_ports05_x417_h06_ids.npz'
+IDS = q.CACHE / f'{CASE.name}_ids.npz'
+UPPER_SIZE_MM = 0.8
+CAVITATION_HEIGHT_MM = 20.0
+CAVITATION_EXTENSION_MM = 20.0
 # End the fine wall band at the parameter-space rim of the outermost port.
 END_DIST = np.array([.12, .29, .52, .79, q.PITCH/4])
 STATIONS = np.sort(np.r_[np.linspace(-100, 100, 91), -100+END_DIST, 100-END_DIST])
@@ -57,7 +60,21 @@ class OpenSurface:
 def fill_outer(mesh, surface, points, front):
     m = surface.profile.m
     ring = points[:m][:,[0,2]]
-    section, rim, triangles, quads = q.outer_section(ring)
+    # Follow the upper edge of the layer stack before rotating the whole
+    # near field. The first trailing-edge vertex closes the upper profile.
+    upper = ring[:np.count_nonzero(surface.profile.panel < 3) + 1]
+    # Express the downstream +x extension in the unrotated foil coordinates.
+    downstream = CAVITATION_EXTENSION_MM * np.array([np.cos(ANGLE), np.sin(ANGLE)])
+    upper = np.vstack((upper, upper[-1] + downstream))
+    band = CAVITATION_HEIGHT_MM - q.HEIGHTS[-1]
+
+    def cavitation_size(x, z):
+        base = np.interp(x, upper[:,0], upper[:,1])
+        dx = max(upper[0,0] - x, 0., x - upper[-1,0])
+        dz = max(base - z, 0., z - base - band)
+        return UPPER_SIZE_MM + .28 * np.hypot(dx, dz)
+
+    section, rim, triangles, quads = q.outer_section(ring, size_limit=cavitation_size)
     free = np.ones(len(section), bool)
     free[rim] = False
     xz = section[free]
@@ -100,7 +117,7 @@ def build():
     gmsh.initialize()
     gmsh.option.setNumber('General.Terminal', 0)
     try:
-        profile = q.Profile()
+        profile = q.Profile(upper_size_mm=UPPER_SIZE_MM)
         surf = OpenSurface(profile)
         mesh = q.Mesh()
         top, front, wall, labels = q.layer_stack(mesh,surf)
@@ -114,6 +131,8 @@ def build():
         mesh.finish(wall,labels,case=CASE,id_file=IDS,attached=True)
         write_fields()
         stats = dict(cells=mesh.ncell,foil_layer_cells=near_cells,foil_layer_heights_mm=np.diff(q.HEIGHTS).tolist(),
+                     upper_target_size_mm=UPPER_SIZE_MM,cavitation_height_mm=CAVITATION_HEIGHT_MM,
+                     cavitation_extension_x_mm=CAVITATION_EXTENSION_MM,
                      rib_axis_xz_mm=profile.center.tolist(),rib_radius_mm=float(profile.radius),
                      port_radius_mm=profile.port_radius,port_count=len(profile.ports),
                      port_center_height_mm=profile.ports[0]['center_z_mm']-profile.center[1],
